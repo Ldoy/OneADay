@@ -1,7 +1,7 @@
 #!/bin/bash
 
 ########################################
-# Pinterest Downloader FINAL (Stable)
+# Pinterest Downloader FINAL (mac safe)
 ########################################
 
 BASE_DIR="$HOME/Desktop/PinterestImages"
@@ -35,14 +35,17 @@ source "$VENV"
 ########################################
 while IFS= read -r URL || [ -n "$URL" ]; do
 
-  # 문자열 정리
+  # 문자열 정리 (윈도우 줄바꿈/공백/% 제거)
   URL=$(echo "$URL" | tr -d '\r' | xargs | sed 's/%$//')
 
   # 빈 줄 skip
   [ -z "$URL" ] && continue
 
-  # URL 형식 검증
-  [[ "$URL" != https://* ]] && continue
+  # URL 형식 체크
+  case "$URL" in
+    https://*) ;;
+    *) continue ;;
+  esac
 
   ####################################
   # 보드 이름 추출
@@ -65,24 +68,18 @@ while IFS= read -r URL || [ -n "$URL" ]; do
   pinterest-dl scrape "$URL" -o "$DOWNLOAD_DIR" >> "$LOG_FILE" 2>&1
 
   ####################################
-  # MD5 중복 제거
+  # MD5 중복 제거 (bash 3 완전 호환)
   ####################################
   echo "Checking duplicates..." >> "$LOG_FILE"
 
-  declare -A seen
+  find "$DOWNLOAD_DIR" -type f -exec md5 -q {} \; | sort | uniq -d > /tmp/pin_hashes.txt
 
-  for file in "$DOWNLOAD_DIR"/*; do
-    [ -f "$file" ] || continue
-
-    hash=$(md5 -q "$file")
-
-    if [[ ${seen[$hash]} ]]; then
-      rm "$file"
-      echo "Removed duplicate: $file" >> "$LOG_FILE"
-    else
-      seen[$hash]=1
-    fi
-  done
+  while read hash; do
+    [ -z "$hash" ] && continue
+    files=$(md5 "$DOWNLOAD_DIR"/* | grep "$hash" | awk '{print $2}')
+    echo "$files" | tail -n +2 | xargs rm -f
+    echo "Removed duplicate hash: $hash" >> "$LOG_FILE"
+  done < /tmp/pin_hashes.txt
 
   echo "Finished board: $BOARD_NAME" >> "$LOG_FILE"
 
