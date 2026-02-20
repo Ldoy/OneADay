@@ -1,0 +1,95 @@
+#!/bin/bash
+
+########################################
+# Pinterest Downloader FINAL (Stable)
+########################################
+
+BASE_DIR="$HOME/Desktop/PinterestImages"
+URL_LIST="$HOME/Desktop/pinterest_urls.txt"
+VENV="$HOME/pinterest-dl-env/bin/activate"
+
+mkdir -p "$BASE_DIR"
+
+echo "===== START $(date) ====="
+
+########################################
+# 필수 파일 체크
+########################################
+if [ ! -f "$URL_LIST" ]; then
+  echo "❌ URL 파일 없음 → $URL_LIST"
+  exit 1
+fi
+
+if [ ! -f "$VENV" ]; then
+  echo "❌ 가상환경 없음 → $VENV"
+  exit 1
+fi
+
+########################################
+# 가상환경 활성화
+########################################
+source "$VENV"
+
+########################################
+# URL 하나씩 처리
+########################################
+while IFS= read -r URL || [ -n "$URL" ]; do
+
+  # 문자열 정리
+  URL=$(echo "$URL" | tr -d '\r' | xargs | sed 's/%$//')
+
+  # 빈 줄 skip
+  [ -z "$URL" ] && continue
+
+  # URL 형식 검증
+  [[ "$URL" != https://* ]] && continue
+
+  ####################################
+  # 보드 이름 추출
+  ####################################
+  BOARD_NAME=$(basename "$URL" | tr -d '/')
+  DOWNLOAD_DIR="$BASE_DIR/$BOARD_NAME"
+  LOG_FILE="$DOWNLOAD_DIR/download.log"
+
+  mkdir -p "$DOWNLOAD_DIR"
+
+  echo "======================" >> "$LOG_FILE"
+  echo "Run: $(date)" >> "$LOG_FILE"
+  echo "URL: $URL" >> "$LOG_FILE"
+
+  echo "⬇ Downloading → $BOARD_NAME"
+
+  ####################################
+  # 다운로드 실행
+  ####################################
+  pinterest-dl scrape "$URL" -o "$DOWNLOAD_DIR" >> "$LOG_FILE" 2>&1
+
+  ####################################
+  # MD5 중복 제거
+  ####################################
+  echo "Checking duplicates..." >> "$LOG_FILE"
+
+  declare -A seen
+
+  for file in "$DOWNLOAD_DIR"/*; do
+    [ -f "$file" ] || continue
+
+    hash=$(md5 -q "$file")
+
+    if [[ ${seen[$hash]} ]]; then
+      rm "$file"
+      echo "Removed duplicate: $file" >> "$LOG_FILE"
+    else
+      seen[$hash]=1
+    fi
+  done
+
+  echo "Finished board: $BOARD_NAME" >> "$LOG_FILE"
+
+done < "$URL_LIST"
+
+########################################
+# 종료
+########################################
+deactivate
+echo "✅ ALL DONE $(date)"
